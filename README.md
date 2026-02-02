@@ -1,34 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+カーリングの「1投ごとの停止位置」と「各エンドのスコア」を記録・確認するWebアプリです。
 
 ## Getting Started
 
-First, run the development server:
+開発サーバーを起動:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+ブラウザで http://localhost:3000 を開きます。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 画面
 
-## Learn More
+- 試合一覧: `/matches`
+	- 「チーム名」「試合結果（合計スコア）」「会場」「シート」を表示
+	- 試合の作成/削除
+- 投球記録/確認: `/match/[id]`
+	- 1投ごとに「エンド」「ストーン番号」「チーム」「停止位置（クリック）」「メモ」を記録
+	- 各エンドのスコア入力（合計スコアはヘッダに反映）
+	- JSON出力（試合+投球のエクスポート）
 
-To learn more about Next.js, take a look at the following resources:
+## データ保存
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- 端末の `localStorage` に保存します（サーバー不要）。
+- ブラウザのストレージを消すとデータも消えます。
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+主要な実装は以下です:
 
-## Deploy on Vercel
+- ルーティング: `src/app/matches/page.tsx`, `src/app/match/[id]/page.tsx`
+- データ/保存: `src/lib/types.ts`, `src/lib/storage.ts`
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Scripts
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run lint
+npm run build
+```
