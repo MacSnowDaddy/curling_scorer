@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { RinkPicker } from "@/components/RinkPicker";
+import { StoneDot } from "@/components/StoneDot";
 import { Button, Card, Input, Label, Select, Small, Textarea } from "@/components/ui";
+import { applyMoves, computeHouseAfter, teamForStone } from "@/lib/house";
 import { newId, nowIso } from "@/lib/ids";
 import { labelTeam, matchDisplayTitle, totalScore } from "@/lib/scoring";
 import { useAppData } from "@/lib/useAppData";
@@ -45,9 +47,22 @@ export default function MatchDetailPage() {
 
   const [draftEnd, setDraftEnd] = useState(1);
   const [draftStone, setDraftStone] = useState(1);
-  const [draftTeam, setDraftTeam] = useState<TeamSide>("A");
   const [draftPos, setDraftPos] = useState<Shot["position"]>(null);
   const [draftNote, setDraftNote] = useState("");
+
+  const [draftMoves, setDraftMoves] = useState<NonNullable<Shot["moves"]>>([]);
+  const [selectedStoneToMove, setSelectedStoneToMove] = useState<number | null>(null);
+
+  const firstThrowTeam: TeamSide = match?.firstThrowTeam ?? "A";
+
+  const houseBeforeDraft = useMemo(() => {
+    const shotsInEnd = shots.filter((s) => s.end === draftEnd);
+    return computeHouseAfter(shotsInEnd, draftStone, firstThrowTeam);
+  }, [draftEnd, draftStone, firstThrowTeam, shots]);
+
+  const housePreview = useMemo(() => {
+    return applyMoves(houseBeforeDraft, draftMoves, firstThrowTeam);
+  }, [draftMoves, firstThrowTeam, houseBeforeDraft]);
 
   if (!match) {
     return (
@@ -63,6 +78,7 @@ export default function MatchDetailPage() {
   }
 
   const score = totalScore(match.ends);
+  const draftTeam = teamForStone(draftStone, firstThrowTeam);
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
@@ -78,6 +94,14 @@ export default function MatchDetailPage() {
           <h1 className="text-xl font-semibold text-neutral-900">{matchDisplayTitle(match)}</h1>
           <div className="mt-1 text-sm text-neutral-600">
             スコア {score.teamA}-{score.teamB} / 会場 {match.venue || "-"} / シート {match.sheet || "-"}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-neutral-700">
+            <span className="inline-flex items-center gap-2">
+              <StoneDot team="A" size="sm" /> {labelTeam("A", match)}
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <StoneDot team="B" size="sm" /> {labelTeam("B", match)}
+            </span>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -124,53 +148,185 @@ export default function MatchDetailPage() {
                   </Select>
                 </div>
                 <div>
-                  <Label>チーム</Label>
-                  <Select value={draftTeam} onChange={(e) => setDraftTeam(e.target.value as TeamSide)}>
-                    <option value="A">A: {labelTeam("A", match)}</option>
-                    <option value="B">B: {labelTeam("B", match)}</option>
-                  </Select>
+                  <Label>チーム（交互）</Label>
+                  <div className="flex h-10 items-center gap-2 rounded-lg border border-neutral-300 bg-neutral-50 px-3 text-sm text-neutral-900">
+                    <StoneDot team={draftTeam} />
+                    <span>{labelTeam(draftTeam, match)}</span>
+                  </div>
                 </div>
               </div>
 
-              <RinkPicker value={draftPos} onChange={setDraftPos} />
+              <div className="grid gap-2 rounded-xl border border-neutral-200 bg-white p-3">
+                <div className="text-xs font-medium text-neutral-700">投球順設定</div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>各エンドの1投目</Label>
+                    <Select
+                      value={firstThrowTeam}
+                      onChange={(e) => {
+                        const nextFirst = e.target.value as TeamSide;
+                        const now = nowIso();
+                        setData((current) => ({
+                          ...current,
+                          matches: current.matches.map((m) =>
+                            m.id === matchId ? { ...m, updatedAt: now, firstThrowTeam: nextFirst } : m,
+                          ),
+                        }));
+                      }}
+                    >
+                      <option value="A">A → B → A → …</option>
+                      <option value="B">B → A → B → …</option>
+                    </Select>
+                  </div>
+                  <div className="flex items-end">
+                    <Small>ストーン番号に応じて自動で交互になります。</Small>
+                  </div>
+                </div>
+              </div>
+
+              <RinkPicker
+                value={draftPos}
+                onChange={(pos) => {
+                  if (selectedStoneToMove !== null) {
+                    setDraftMoves((current) => {
+                      const filtered = current.filter((m) => m.stone !== selectedStoneToMove);
+                      return [...filtered, { stone: selectedStoneToMove, position: pos }].sort(
+                        (a, b) => a.stone - b.stone,
+                      );
+                    });
+                    return;
+                  }
+                  setDraftPos(pos);
+                }}
+                onPickStone={(stone) => {
+                  setSelectedStoneToMove(stone);
+                }}
+                team={draftTeam}
+                stones={housePreview.map((s) => ({ position: s.position, team: s.team, stone: s.stone }))}
+              />
+
+              <div className="rounded-xl border border-neutral-200 bg-white p-3">
+                <div className="mb-2 text-xs font-medium text-neutral-700">衝突で動いた石（手動調整）</div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="text-xs text-neutral-600">選択中:</div>
+                  {selectedStoneToMove === null ? (
+                    <div className="text-xs font-medium text-neutral-900">なし</div>
+                  ) : (
+                    <div className="inline-flex items-center gap-2 rounded-lg bg-neutral-50 px-2 py-1">
+                      <StoneDot team={teamForStone(selectedStoneToMove, firstThrowTeam)} size="sm" />
+                      <span className="text-xs font-medium text-neutral-900">Stone {selectedStoneToMove}</span>
+                    </div>
+                  )}
+
+                  <Button variant="ghost" onClick={() => setSelectedStoneToMove(null)}>
+                    選択解除
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      if (selectedStoneToMove === null) return;
+                      setDraftMoves((current) => {
+                        const filtered = current.filter((m) => m.stone !== selectedStoneToMove);
+                        return [...filtered, { stone: selectedStoneToMove, position: null }].sort(
+                          (a, b) => a.stone - b.stone,
+                        );
+                      });
+                    }}
+                    disabled={selectedStoneToMove === null}
+                  >
+                    アウト（取り除き）
+                  </Button>
+                </div>
+
+                <Small>
+                  石をクリックして選択 → 空いている場所をクリックで移動。投球石の位置を入力したいときは選択解除してください。
+                </Small>
+
+                {draftMoves.length > 0 ? (
+                  <div className="mt-2 grid gap-2">
+                    {draftMoves
+                      .slice()
+                      .sort((a, b) => a.stone - b.stone)
+                      .map((m) => (
+                        <div
+                          key={m.stone}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50 p-2"
+                        >
+                          <div className="flex items-center gap-2 text-xs">
+                            <StoneDot team={teamForStone(m.stone, firstThrowTeam)} size="sm" />
+                            <span className="font-medium text-neutral-900">Stone {m.stone}</span>
+                            <span className="text-neutral-600">
+                              {m.position
+                                ? `→ x=${m.position.x.toFixed(2)}, y=${m.position.y.toFixed(2)}`
+                                : "→ アウト"}
+                            </span>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            onClick={() => setDraftMoves((current) => current.filter((x) => x.stone !== m.stone))}
+                          >
+                            取消
+                          </Button>
+                        </div>
+                      ))}
+                  </div>
+                ) : null}
+              </div>
 
               <div>
                 <Label>メモ（任意）</Label>
                 <Textarea value={draftNote} onChange={(e) => setDraftNote(e.target.value)} placeholder="例: ガード、ボタン横、テイクアウト後に残った など" />
               </div>
 
-              <div className="flex items-center gap-2">
-                <Button
-                  onClick={() => {
-                    const now = nowIso();
-                    const shot: Shot = {
-                      id: newId(),
-                      matchId,
-                      end: draftEnd,
-                      stone: draftStone,
-                      team: draftTeam,
-                      position: draftPos,
-                      note: draftNote.trim(),
-                      createdAt: now,
-                      updatedAt: now,
-                    };
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+                <div className="mb-2 text-xs font-medium text-neutral-700">ボタンの意味</div>
+                <div className="grid gap-1 text-xs text-neutral-600">
+                  <div>・保存：この1投を記録（次へは進まない）</div>
+                  <div>・保存して次へ：記録してストーン番号を次へ進める</div>
+                  <div>・スキップ（次へ）：記録せず次へ進める</div>
+                </div>
 
-                    setData((current) => {
-                      const matches = current.matches.map((m) => (m.id === matchId ? { ...m, updatedAt: now } : m));
-                      return {
-                        ...current,
-                        matches,
-                        shots: [...current.shots, shot],
-                      };
-                    });
-                    setDraftNote("");
-                  }}
-                >
-                  追加
-                </Button>
-                <Button variant="ghost" onClick={() => setDraftPos(null)}>
-                  位置クリア
-                </Button>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    onClick={() => {
+                      saveShot();
+                      setDraftNote("");
+                      setDraftPos(null);
+                      setDraftMoves([]);
+                      setSelectedStoneToMove(null);
+                      goNextShot();
+                    }}
+                  >
+                    保存して次へ
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      saveShot();
+                    }}
+                  >
+                    保存
+                  </Button>
+                  <Button variant="ghost" onClick={() => setDraftPos(null)}>
+                    位置クリア
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      if (draftPos || draftNote.trim()) {
+                        if (!confirm("この投球は保存されません。次の1投へ進みますか？")) return;
+                      }
+                      setDraftNote("");
+                      setDraftPos(null);
+                      setDraftMoves([]);
+                      setSelectedStoneToMove(null);
+                      goNextShot();
+                    }}
+                  >
+                    スキップ（次へ）
+                  </Button>
+                </div>
               </div>
             </div>
           </Card>
@@ -182,8 +338,11 @@ export default function MatchDetailPage() {
                 {shots.map((s) => (
                   <div key={s.id} className="flex items-start justify-between gap-3 rounded-lg border border-neutral-200 p-3">
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-neutral-900">
-                        End {s.end} / Stone {s.stone} / {labelTeam(s.team, match)}
+                      <div className="flex items-center gap-2 text-sm font-semibold text-neutral-900">
+                        <StoneDot team={s.team} />
+                        <span>
+                          End {s.end} / Stone {s.stone} / {labelTeam(s.team, match)}
+                        </span>
                       </div>
                       <div className="mt-1 text-xs text-neutral-600">
                         位置: {s.position ? `x=${s.position.x.toFixed(2)}, y=${s.position.y.toFixed(2)}` : "未記録"}
@@ -263,4 +422,39 @@ export default function MatchDetailPage() {
       </div>
     </main>
   );
+
+  function goNextShot() {
+    const nextStone = draftStone + 1;
+    if (nextStone <= 16) {
+      setDraftStone(nextStone);
+      return;
+    }
+    setDraftStone(1);
+    setDraftEnd((e) => Math.min(12, e + 1));
+  }
+
+  function saveShot() {
+    const now = nowIso();
+    const shot: Shot = {
+      id: newId(),
+      matchId,
+      end: draftEnd,
+      stone: draftStone,
+      team: draftTeam,
+      position: draftPos,
+      moves: draftMoves,
+      note: draftNote.trim(),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setData((current) => {
+      const matches = current.matches.map((m) => (m.id === matchId ? { ...m, updatedAt: now } : m));
+      return {
+        ...current,
+        matches,
+        shots: [...current.shots, shot],
+      };
+    });
+  }
 }

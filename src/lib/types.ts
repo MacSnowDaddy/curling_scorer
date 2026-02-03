@@ -13,6 +13,8 @@ export type Shot = {
   stone: number; // 1-16 (typical), but not enforced
   team: TeamSide;
   position: StonePosition | null;
+  /** Stones moved/removed by this shot (manual input to represent collisions). */
+  moves?: Array<{ stone: number; position: StonePosition | null }>;
   note: string;
   createdAt: string; // ISO
   updatedAt: string; // ISO
@@ -30,6 +32,8 @@ export type Match = {
   teamBName: string;
   venue: string;
   sheet: string;
+  /** Which team throws the 1st stone of each end (stone=1). */
+  firstThrowTeam: TeamSide;
   createdAt: string; // ISO
   updatedAt: string; // ISO
   ends: EndScore[]; // may be shorter than total ends

@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Button, Card, Input, Label, Small } from "@/components/ui";
+import { Button, Card, Input, Label, Select, Small } from "@/components/ui";
 import { newId, nowIso } from "@/lib/ids";
 import { totalScore, matchDisplayTitle } from "@/lib/scoring";
 import { useAppData } from "@/lib/useAppData";
-import type { Match } from "@/lib/types";
+import type { Match, TeamSide } from "@/lib/types";
 
 function createEmptyMatch(): Match {
   const now = nowIso();
@@ -16,6 +16,7 @@ function createEmptyMatch(): Match {
     teamBName: "",
     venue: "",
     sheet: "",
+    firstThrowTeam: "A",
     createdAt: now,
     updatedAt: now,
     ends: [],
@@ -78,6 +79,18 @@ export default function MatchesPage() {
                   onChange={(e) => setDraft((d) => ({ ...d, sheet: e.target.value }))}
                 />
               </div>
+            </div>
+
+            <div>
+              <Label>投球順（各エンドの1投目）</Label>
+              <Select
+                value={draft.firstThrowTeam}
+                onChange={(e) => setDraft((d) => ({ ...d, firstThrowTeam: e.target.value as TeamSide }))}
+              >
+                <option value="A">A → B → A → …</option>
+                <option value="B">B → A → B → …</option>
+              </Select>
+              <Small>ストーン番号に応じてチームを交互に自動割当します。</Small>
             </div>
 
             <div className="flex items-center gap-2">
